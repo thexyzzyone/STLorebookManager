@@ -1,0 +1,3 @@
+.lorebookManager_settings .inline-drawer-content > * + * {
+    margin-top: 10px;
+}
