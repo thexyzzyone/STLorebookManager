@@ -1,10 +1,34 @@
 # Lorebook Manager
 
-A [SillyTavern](https://github.com/SillyTavern/SillyTavern) extension for browsing, organizing, and editing World Info / lorebook entries.
+A [SillyTavern](https://github.com/SillyTavern/SillyTavern) extension for finding and cleaning up World Info / lorebooks you're no longer using.
 
-## Status
+![Broom button on the Worlds/Lorebooks panel, and the Unattached Lorebooks cleanup modal](Images/ButtonandListing.jpg)
 
-Early development. Bootstrapped from the `new-sillytavern-plugin` skill — not yet functional.
+## Cleaning up unattached lorebooks
+
+A broom button sits in the top-right corner of the **Worlds/Lorebooks** panel header. Clicking it scans every lorebook and lists the ones that aren't attached to anything:
+
+- Not a character's primary or auxiliary World Info
+- Not in the global "Active World(s) for all chats" list
+- Not matching an entry in the [skip list](#settings)
+
+Chat-bound lorebooks (assigned via "Assign Lorebook to Chat") live in individual chat files and aren't scanned — the modal calls this out, and it's worth reviewing the list before deleting if you rely on those.
+
+Each entry has a checkbox (checked by default), with **Select All** / **Select None** for bulk selection. Clicking **Delete Selected** removes the checked lorebooks using SillyTavern's own delete logic — nothing reimplemented.
+
+Every row also has an ignore button (the crossed-out eye icon). Clicking it immediately adds that lorebook's name to the skip list and removes it from the current list — independent of, and without needing, the modal's own Delete/Cancel buttons.
+
+## Settings
+
+Settings live under **Extensions → Lorebook Manager** in the Extensions panel.
+
+![Lorebook Manager settings panel, showing the skip list textarea](Images/Settings.jpg)
+
+**Lorebooks to skip** — one name per line, excluded from the unattached-lorebook scan above. A line can be:
+- An exact lorebook name (e.g. `My Lorebook`)
+- A JS-style regex, wrapped in slashes with optional flags (e.g. `/^Temp_/i`)
+
+Saving is explicit — click **Save**, edits aren't persisted automatically as you type. An invalid regex line blocks the save entirely and is called out so nothing broken gets stored. Dismissing the whole Extensions panel without saving discards unsaved edits; collapsing just this section and reopening it does not.
 
 ## Manual installation
 

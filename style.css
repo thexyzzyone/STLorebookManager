@@ -1,3 +1,67 @@
 .lorebookManager_settings .inline-drawer-content > * + * {
     margin-top: 10px;
 }
+
+.lorebookManager_settings small {
+    opacity: 0.7;
+}
+
+.lorebookManager_settings textarea#lorebookManager_skipLorebooks {
+    width: 100%;
+    resize: vertical;
+}
+
+#lorebookManager_cleanButton {
+    margin-left: auto;
+}
+
+.lorebookManager_popup .lorebookManager_toolbar {
+    gap: 10px;
+    margin: 10px 0;
+    flex-wrap: wrap;
+}
+
+.lorebookManager_list {
+    display: flex;
+    flex-direction: column;
+    gap: 4px;
+    max-height: 60vh;
+    max-height: 60svh;
+    overflow-y: auto;
+    border: 1px solid var(--SmartThemeBorderColor);
+    border-radius: 6px;
+    padding: 6px;
+}
+
+.lorebookManager_row {
+    display: flex;
+    align-items: center;
+    justify-content: space-between;
+    gap: 10px;
+    padding: 6px 8px;
+    border-radius: 6px;
+}
+
+.lorebookManager_row:hover {
+    background-color: var(--white20a);
+}
+
+.lorebookManager_rowLabel {
+    display: flex;
+    align-items: center;
+    gap: 10px;
+    cursor: pointer;
+    flex: 1 1 auto;
+    min-width: 0;
+}
+
+.lorebookManager_name {
+    text-align: left;
+    overflow: hidden;
+    text-overflow: ellipsis;
+    white-space: nowrap;
+}
+
+.lorebookManager_ignoreBtn {
+    flex: 0 0 auto;
+}

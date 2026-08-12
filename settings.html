@@ -5,7 +5,12 @@
             <div class="inline-drawer-icon fa-solid fa-circle-chevron-down down"></div>
         </div>
         <div class="inline-drawer-content">
-            <p>No settings yet.</p>
+            <div class="flex-container flexFlowColumn">
+                <label for="lorebookManager_skipLorebooks">Lorebooks to skip</label>
+                <small>One name per line. Wrap a line in slashes to use a JS-style regex instead, e.g. <code>/^Temp_/i</code>.</small>
+                <textarea id="lorebookManager_skipLorebooks" class="text_pole" rows="6" placeholder="Lorebook Name&#10;/^Temp_.*/i"></textarea>
+            </div>
+            <div id="lorebookManager_saveSkipLorebooks" class="menu_button">Save</div>
         </div>
     </div>
 </div>
