@@ -10,9 +10,10 @@ A broom button sits in the top-right corner of the **Worlds/Lorebooks** panel he
 
 - Not a character's primary or auxiliary World Info
 - Not in the global "Active World(s) for all chats" list
+- Not bound to any saved chat, character or group, via "Assign Lorebook to Chat"
 - Not matching an entry in the [skip list](#settings)
 
-Chat-bound lorebooks (assigned via "Assign Lorebook to Chat") live in individual chat files and aren't scanned — the modal calls this out, and it's worth reviewing the list before deleting if you rely on those.
+Chat-bound lorebooks live in each chat file's own metadata, not in any in-memory list, so checking them means asking the server for every character's and group's saved chats. For a large character library this can take a few seconds — a toast lets you know the scan is running. If more than 10% of those lookups fail (e.g. the server hiccups mid-scan), the whole scan is aborted rather than risk silently treating unreachable chats' lorebooks as orphaned; nothing is shown or deleted in that case, and the console has the details. Even so, review the list before deleting — this is a scan, not a guarantee.
 
 Each entry has a checkbox (checked by default), with **Select All** / **Select None** for bulk selection. Clicking **Delete Selected** removes the checked lorebooks using SillyTavern's own delete logic — nothing reimplemented.
 

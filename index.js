@@ -1,7 +1,7 @@
 import { extension_settings } from '../../../extensions.js';
-import { characters, saveSettingsDebounced } from '../../../../script.js';
+import { characters, chat_metadata, getRequestHeaders, saveSettingsDebounced } from '../../../../script.js';
 import { POPUP_RESULT, POPUP_TYPE, callGenericPopup } from '../../../popup.js';
-import { deleteWorldInfo, selected_world_info, world_info, world_names } from '../../../world-info.js';
+import { deleteWorldInfo, METADATA_KEY, selected_world_info, world_info, world_names } from '../../../world-info.js';
 import { getCharaFilename } from '../../../utils.js';
 
 const extensionName = 'STLorebookManager';
@@ -86,14 +86,114 @@ function isNameSkipped(name, skipLines) {
     return false;
 }
 
+const CHAT_SCAN_CONCURRENCY = 8;
+// If more than this fraction of chat-binding lookups fail, abort the scan rather than
+// risk treating their lorebooks as unattached (see getAttachedWorldNames).
+const CHAT_SCAN_MAX_FAILURE_RATE = 0.1;
+
+/** Runs `fn` over `items` with at most `limit` in flight at once, preserving order. */
+async function mapWithConcurrency(items, limit, fn) {
+    const results = new Array(items.length);
+    let nextIndex = 0;
+    async function worker() {
+        while (nextIndex < items.length) {
+            const current = nextIndex++;
+            results[current] = await fn(items[current]);
+        }
+    }
+    await Promise.all(Array.from({ length: Math.min(limit, items.length) }, worker));
+    return results;
+}
+
+/** The chat-bound lorebook name(s), if any, for one character's saved chats. Throws on a request failure. */
+async function fetchCharacterChatBindings(character) {
+    const response = await fetch('/api/characters/chats', {
+        method: 'POST',
+        headers: getRequestHeaders(),
+        body: JSON.stringify({ avatar_url: character.avatar, metadata: true }),
+    });
+    if (!response.ok) {
+        throw new Error(`HTTP ${response.status} for character "${character.name}"`);
+    }
+    const data = await response.json();
+    if (!data || data.error) return []; // no chats directory for this character — not a failure
+    return Object.values(data)
+        .map((chat) => chat?.chat_metadata?.[METADATA_KEY])
+        .filter(Boolean);
+}
+
+/** The chat-bound lorebook name, if any, for one saved group chat. Throws on a request failure. */
+async function fetchGroupChatBindings(groupChatId) {
+    const response = await fetch('/api/chats/group/get', {
+        method: 'POST',
+        headers: getRequestHeaders(),
+        body: JSON.stringify({ id: groupChatId }),
+    });
+    if (!response.ok) {
+        throw new Error(`HTTP ${response.status} for group chat "${groupChatId}"`);
+    }
+    const messages = await response.json();
+    const world = messages?.[0]?.chat_metadata?.[METADATA_KEY];
+    return world ? [world] : [];
+}
+
 /**
- * Every lorebook name referenced by a character (primary world or auxiliary
- * books) or present in the global "Active World(s) for all chats" list.
- * Does NOT include per-chat lorebook bindings ("Assign Lorebook to Chat") —
- * those live in individual chat files and aren't scanned.
- * @returns {Set<string>}
+ * Lorebooks bound to a specific chat rather than a character or the global list — via
+ * SillyTavern's "Assign Lorebook to Chat". These live in each chat file's own metadata,
+ * so every character's and group's saved chats have to be fetched from the server; there's
+ * no in-memory list of them. Includes the currently open chat's live (possibly unsaved)
+ * binding as well.
+ *
+ * Fails loudly rather than quietly under-reporting: if more than
+ * {@link CHAT_SCAN_MAX_FAILURE_RATE} of the lookups error out, throws instead of returning
+ * a Set that's silently missing bindings (which is exactly how the previous version of this
+ * scan ended up treating in-use lorebooks as orphaned).
+ * @returns {Promise<Set<string>>}
  */
-function getAttachedWorldNames() {
+async function getChatBoundWorldNames() {
+    const bound = new Set();
+
+    const liveBinding = chat_metadata?.[METADATA_KEY];
+    if (liveBinding) bound.add(liveBinding);
+
+    const groupsResponse = await fetch('/api/groups/all', { method: 'POST', headers: getRequestHeaders() });
+    if (!groupsResponse.ok) {
+        throw new Error(`Could not list groups (HTTP ${groupsResponse.status})`);
+    }
+    const groups = await groupsResponse.json();
+    const groupChatIds = groups.flatMap((group) => Array.isArray(group.chats) ? group.chats : []);
+
+    const sources = [
+        ...characters.map((character) => () => fetchCharacterChatBindings(character)),
+        ...groupChatIds.map((id) => () => fetchGroupChatBindings(id)),
+    ];
+
+    let failures = 0;
+    const perSource = await mapWithConcurrency(sources, CHAT_SCAN_CONCURRENCY, async (load) => {
+        try {
+            return await load();
+        } catch (error) {
+            failures++;
+            console.error('[Lorebook Manager] Failed to read a chat binding:', error);
+            return [];
+        }
+    });
+    perSource.flat().forEach((name) => bound.add(name));
+
+    if (sources.length && failures / sources.length > CHAT_SCAN_MAX_FAILURE_RATE) {
+        throw new Error(`Could not read chat bindings for ${failures} of ${sources.length} characters/group chats.`);
+    }
+
+    return bound;
+}
+
+/**
+ * Every lorebook name referenced by a character (primary world or auxiliary books), present
+ * in the global "Active World(s) for all chats" list, or bound to a specific chat (character
+ * or group) via "Assign Lorebook to Chat".
+ * @returns {Promise<Set<string>>}
+ */
+async function getAttachedWorldNames() {
     const attached = new Set(selected_world_info);
     characters.forEach((character, chid) => {
         const primary = character?.data?.extensions?.world;
@@ -105,12 +205,16 @@ function getAttachedWorldNames() {
             extraCharLore.extraBooks.forEach((book) => attached.add(book));
         }
     });
+
+    const chatBound = await getChatBoundWorldNames();
+    chatBound.forEach((name) => attached.add(name));
+
     return attached;
 }
 
-/** Lorebooks that aren't attached to any character/global list and don't match the skip list. */
-function scanUnattachedLorebooks() {
-    const attached = getAttachedWorldNames();
+/** Lorebooks that aren't attached to any character/global list/chat and don't match the skip list. */
+async function scanUnattachedLorebooks() {
+    const attached = await getAttachedWorldNames();
     const skipLines = extension_settings[extensionName].skipLorebooks;
     return world_names.filter((name) => !attached.has(name) && !isNameSkipped(name, skipLines));
 }
@@ -127,8 +231,8 @@ function buildCleanupPopupContent(names) {
     const container = $('<div class="lorebookManager_popup"></div>');
     container.append($('<h3></h3>').text('Unattached Lorebooks'));
     container.append($('<small></small>').text(
-        `${names.length} lorebook(s) aren't attached to any character and aren't in the global Active World(s) list. `
-        + 'Chat-bound lorebooks (via "Assign Lorebook to Chat") aren\'t checked — review before deleting if you rely on those.',
+        `${names.length} lorebook(s) aren't attached to any character, any saved chat (including group chats), or in the global Active World(s) list. `
+        + 'Still, review the list before deleting — this is a scan, not a guarantee.',
     ));
 
     const toolbar = $('<div class="lorebookManager_toolbar flex-container alignItemsCenter"></div>');
@@ -164,7 +268,17 @@ function buildCleanupPopupContent(names) {
 }
 
 async function onCleanButtonClick() {
-    const unattached = scanUnattachedLorebooks();
+    toastr.info('Scanning characters, group chats, and saved chats for lorebook bindings…', 'Lorebook Manager');
+
+    let unattached;
+    try {
+        unattached = await scanUnattachedLorebooks();
+    } catch (error) {
+        console.error('[Lorebook Manager] Scan aborted:', error);
+        toastr.error('Could not verify all lorebook attachments, so nothing was checked or deleted. See console for details.', 'Lorebook Manager');
+        return;
+    }
+
     if (!unattached.length) {
         toastr.info('No unattached lorebooks found.', 'Lorebook Manager');
         return;
